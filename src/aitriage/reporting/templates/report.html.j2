@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>AI Triage Report</title>
+  <style>
+    body { font-family: -apple-system, Segoe UI, sans-serif; margin: 2rem; color: #222; }
+    h1 { margin-bottom: 0.25rem; }
+    .meta { color: #666; font-size: 0.9rem; margin-bottom: 2rem; }
+    .summary { display: flex; gap: 1rem; margin: 1rem 0 2rem 0; flex-wrap: wrap; }
+    .chip { padding: 0.4rem 0.8rem; border-radius: 999px; font-weight: 600; }
+    .chip.total { background: #eef; }
+    .chip.tp { background: #fde2e2; color: #8a1f1f; }
+    .chip.fp { background: #def8de; color: #1d6a2d; }
+    .chip.un { background: #fff3cd; color: #7a5d00; }
+    .chip.esc { background: #e3e3ff; color: #333394; }
+    table.findings { width: 100%; border-collapse: collapse; margin-bottom: 2rem; }
+    table.findings th, table.findings td { padding: 0.55rem 0.75rem; border-bottom: 1px solid #eee; text-align: left; }
+    table.findings th { background: #fafafa; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.03em; color: #555; }
+    .badge { display: inline-block; padding: 0.15rem 0.55rem; border-radius: 4px; font-size: 0.8rem; font-weight: 600; }
+    .badge.TRUE_POSITIVE { background: #fde2e2; color: #8a1f1f; }
+    .badge.FALSE_POSITIVE { background: #def8de; color: #1d6a2d; }
+    .badge.UNCERTAIN { background: #fff3cd; color: #7a5d00; }
+    .badge.CRITICAL { background: #8a1f1f; color: #fff; }
+    .badge.HIGH { background: #c93a3a; color: #fff; }
+    .badge.MEDIUM { background: #e89c00; color: #fff; }
+    .badge.LOW { background: #6c6c6c; color: #fff; }
+    .badge.INFO { background: #ccc; color: #333; }
+    details { border: 1px solid #e3e3e3; border-radius: 6px; margin: 0.6rem 0; padding: 0.75rem 1rem; }
+    details[open] { background: #fcfcfc; }
+    summary { cursor: pointer; font-weight: 600; }
+    .section { margin: 0.8rem 0; }
+    .section h4 { margin: 0 0 0.3rem 0; color: #555; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.04em; }
+    .src { background: #f6f8fa; padding: 0.5rem; border-radius: 4px; overflow-x: auto; }
+    pre { margin: 0; font-size: 0.85rem; }
+    ul { margin: 0.2rem 0 0.2rem 1.2rem; padding: 0; }
+    .muted { color: #888; }
+    {{ pygments_css|safe }}
+  </style>
+</head>
+<body>
+  <h1>AI Triage Report</h1>
+  <div class="meta">
+    Generated {{ report.metadata.generated_at }} · fast=<code>{{ report.metadata.model_fast }}</code> · deep=<code>{{ report.metadata.model_deep }}</code> · threshold={{ report.metadata.confidence_threshold }}
+  </div>
+
+  <div class="summary">
+    <div class="chip total">Total: {{ report.summary.total }}</div>
+    <div class="chip tp">True Positive: {{ report.summary.true_positive }}</div>
+    <div class="chip fp">False Positive: {{ report.summary.false_positive }}</div>
+    <div class="chip un">Uncertain: {{ report.summary.uncertain }}</div>
+    <div class="chip esc">Escalated: {{ report.summary.escalated_to_reviewer }}</div>
+  </div>
+
+  <table class="findings">
+    <thead>
+      <tr>
+        <th>#</th><th>ID</th><th>Type</th><th>Verdict</th><th>Severity</th><th>Confidence</th><th>Escalated</th><th>File:Line</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for f in report.findings %}
+      <tr>
+        <td>{{ f.priority_rank }}</td>
+        <td><code>{{ f.id }}</code></td>
+        <td>{{ f.type }}</td>
+        <td><span class="badge {{ f.verdict }}">{{ f.verdict }}</span></td>
+        <td><span class="badge {{ f.severity }}">{{ f.severity }}</span></td>
+        <td>{{ '%.2f'|format(f.confidence) }}</td>
+        <td>{{ 'yes' if f.escalated else '' }}</td>
+        <td><code>{{ f.source_to_sink.sink.file }}:{{ f.source_to_sink.sink.line }}</code></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  {% for f in report.findings %}
+  <details>
+    <summary>
+      #{{ f.priority_rank }} — <code>{{ f.id }}</code> — {{ f.type }}
+      <span class="badge {{ f.verdict }}">{{ f.verdict }}</span>
+      <span class="badge {{ f.severity }}">{{ f.severity }}</span>
+    </summary>
+
+    <div class="section">
+      <h4>Original SAST message</h4>
+      <div class="muted">{{ f.original_message }}</div>
+    </div>
+
+    <div class="section">
+      <h4>Reasoning</h4>
+      <div>{{ f.reasoning }}</div>
+    </div>
+
+    <div class="section">
+      <h4>Source → Sink</h4>
+      <div>
+        Source: <code>{{ f.source_to_sink.source.file }}:{{ f.source_to_sink.source.line }}</code>
+        {% if f.source_to_sink.source.function %} ({{ f.source_to_sink.source.function }}){% endif %}
+        → Sink: <code>{{ f.source_to_sink.sink.file }}:{{ f.source_to_sink.sink.line }}</code>
+        {% if f.source_to_sink.sink.function %} ({{ f.source_to_sink.sink.function }}){% endif %}
+      </div>
+      {% if f.source_to_sink.path %}
+      <ul>{% for step in f.source_to_sink.path %}<li>{{ step }}</li>{% endfor %}</ul>
+      {% endif %}
+    </div>
+
+    {% if f.source_to_sink.sink.snippet %}
+    <div class="section">
+      <h4>Sink snippet</h4>
+      {{ f.source_to_sink.sink.snippet|py_highlight(f.evidence_lines)|safe }}
+    </div>
+    {% endif %}
+
+    {% if f.sanitizers_found %}
+    <div class="section">
+      <h4>Sanitizers found</h4>
+      <ul>{% for s in f.sanitizers_found %}<li>{{ s }}</li>{% endfor %}</ul>
+    </div>
+    {% endif %}
+
+    {% if f.assumptions %}
+    <div class="section">
+      <h4>Assumptions</h4>
+      <ul>{% for a in f.assumptions %}<li>{{ a }}</li>{% endfor %}</ul>
+    </div>
+    {% endif %}
+
+    {% if f.counter_example %}
+    <div class="section">
+      <h4>Counter-example</h4>
+      <div>{{ f.counter_example }}</div>
+    </div>
+    {% endif %}
+
+    {% if f.review %}
+    <div class="section">
+      <h4>Reviewer</h4>
+      <div><strong>Final:</strong> <span class="badge {{ f.review.final_verdict }}">{{ f.review.final_verdict }}</span> — agrees with analyzer: {{ f.review.agrees_with_analyzer }}</div>
+      <div>{{ f.review.rationale }}</div>
+      {% if f.review.additional_evidence %}
+      <ul>{% for e in f.review.additional_evidence %}<li>{{ e }}</li>{% endfor %}</ul>
+      {% endif %}
+    </div>
+    {% endif %}
+
+    {% if f.owasp_refs %}
+    <div class="section">
+      <h4>References</h4>
+      <ul>{% for r in f.owasp_refs %}<li>{{ r }}</li>{% endfor %}</ul>
+    </div>
+    {% endif %}
+  </details>
+  {% endfor %}
+</body>
+</html>

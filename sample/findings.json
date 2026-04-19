@@ -1,0 +1,52 @@
+{
+  "vulnerabilities": [
+    {
+      "id": "vuln_01",
+      "type": "SQL Injection",
+      "file": "app.py",
+      "source_line": 38,
+      "sink_line": 42,
+      "message": "Possible SQL Injection in login_vuln endpoint (f-string interpolated into cursor.execute)."
+    },
+    {
+      "id": "vuln_02",
+      "type": "SQL Injection",
+      "file": "app.py",
+      "source_line": 49,
+      "sink_line": 52,
+      "message": "Possible SQL Injection in login_safe endpoint (cursor.execute call with request-derived values)."
+    },
+    {
+      "id": "vuln_03",
+      "type": "SSRF",
+      "file": "app.py",
+      "source_line": 62,
+      "sink_line": 63,
+      "message": "Possible SSRF in fetch_vuln endpoint (requests.get called with request-derived URL)."
+    },
+    {
+      "id": "vuln_04",
+      "type": "SSRF",
+      "file": "app.py",
+      "source_line": 70,
+      "sink_line": 74,
+      "message": "Possible SSRF in fetch_safe endpoint (requests.get called with request-derived URL)."
+    },
+    {
+      "id": "vuln_05",
+      "type": "Command Injection",
+      "file": "app.py",
+      "source_line": 81,
+      "sink_line": 82,
+      "message": "Possible Command Injection in touch_vuln endpoint (os.system called with request-derived value)."
+    },
+    {
+      "id": "vuln_06",
+      "type": "Command Injection",
+      "file": "app.py",
+      "source_line": 89,
+      "sink_line": 90,
+      "message": "Possible Command Injection in touch_safe endpoint (subprocess.run called with request-derived value)."
+    }
+  ]
+}
