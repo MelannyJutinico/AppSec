@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 Verdict = Literal["TRUE_POSITIVE", "FALSE_POSITIVE", "UNCERTAIN"]
@@ -24,6 +24,8 @@ class FindingsFile(BaseModel):
 
 
 class CodeLocation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     file: str
     function: Optional[str] = None
     line: int
@@ -31,6 +33,8 @@ class CodeLocation(BaseModel):
 
 
 class SourceToSink(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     source: CodeLocation
     sink: CodeLocation
     path: list[str] = Field(
@@ -53,6 +57,8 @@ class CodeEvidence(BaseModel):
 class Analysis(BaseModel):
     """Structured output of the Analyzer agent."""
 
+    model_config = ConfigDict(extra="forbid")
+
     verdict: Verdict
     confidence: float = Field(ge=0.0, le=1.0)
     severity: Severity
@@ -70,6 +76,8 @@ class Analysis(BaseModel):
 
 class Review(BaseModel):
     """Structured output of the Reviewer agent (only for escalated findings)."""
+
+    model_config = ConfigDict(extra="forbid")
 
     final_verdict: Verdict
     agrees_with_analyzer: bool

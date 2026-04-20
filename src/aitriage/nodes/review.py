@@ -3,10 +3,12 @@ from __future__ import annotations
 
 import asyncio
 
+from langchain_mcp_adapters.tools import load_mcp_tools
+
 from aitriage.agents.reviewer import build_reviewer
 from aitriage.config import Settings
 from aitriage.graph.state import FindingState
-from aitriage.mcp.client import get_tools
+from aitriage.mcp.client import build_client
 from aitriage.prompts import load_reviewer_prompt
 from aitriage.schemas import Review
 
@@ -35,19 +37,32 @@ def _render_user_message(state: FindingState) -> str:
     )
 
 
+async def _run_review_async(state: FindingState, settings: Settings) -> Review:
+    """Open a live MCP session, load tools, and drive the ReAct agent async.
+
+    Why the ``async with`` scope: MCP tools returned by ``load_mcp_tools``
+    only work while the session is alive. Closing the session (exiting the
+    ``with``) before the agent finishes would hang the first tool call.
+    Also, the tools are async-only — the agent must be driven with
+    ``ainvoke`` to avoid ``NotImplementedError: StructuredTool does not
+    support sync invocation``.
+    """
+    client = build_client(state["project_root"])
+    async with client.session("aitriage") as session:
+        tools = await load_mcp_tools(session)
+        agent = build_reviewer(
+            settings.model_deep,
+            tools=tools,
+            system_prompt=load_reviewer_prompt(),
+        )
+        user = _render_user_message(state)
+        result = await agent.ainvoke(
+            {"messages": [{"role": "user", "content": user}]}
+        )
+    return result["structured_response"]
+
+
 def review(state: FindingState) -> dict:
     settings = Settings.load()
-    project_root = state["project_root"]
-
-    tools = asyncio.run(get_tools(project_root))
-    agent = build_reviewer(
-        settings.model_deep,
-        tools=tools,
-        system_prompt=load_reviewer_prompt(),
-    )
-
-    user = _render_user_message(state)
-    result = agent.invoke({"messages": [{"role": "user", "content": user}]})
-
-    review_obj: Review = result["structured_response"]
+    review_obj = asyncio.run(_run_review_async(state, settings))
     return {"review": review_obj}

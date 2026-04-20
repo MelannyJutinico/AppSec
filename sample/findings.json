@@ -13,8 +13,8 @@
       "type": "SQL Injection",
       "file": "app.py",
       "source_line": 49,
-      "sink_line": 52,
-      "message": "Possible SQL Injection in login_safe endpoint (cursor.execute call with request-derived values)."
+      "sink_line": 55,
+      "message": "Possible SQL Injection in list_users endpoint (ORDER BY column interpolated from request.args, sanitizer only strips single quotes)."
     },
     {
       "id": "vuln_03",

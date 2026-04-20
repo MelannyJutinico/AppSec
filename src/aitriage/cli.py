@@ -1,6 +1,21 @@
 """Typer CLI: run, ingest, mcp-serve."""
 from __future__ import annotations
 
+import json
+import logging
+import os
+
+# Silence HuggingFace / transformers noise BEFORE anything imports them.
+# sentence-transformers (used by chromadb's embedding function) pulls in
+# transformers, which prints a model load report for every instantiation and
+# warns about missing HF tokens even for public models.
+os.environ.setdefault("TRANSFORMERS_VERBOSITY", "error")
+os.environ.setdefault("HF_HUB_DISABLE_PROGRESS_BARS", "1")
+os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
+os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
+for _name in ("transformers", "sentence_transformers", "huggingface_hub"):
+    logging.getLogger(_name).setLevel(logging.ERROR)
+
 from pathlib import Path
 
 import typer
@@ -19,23 +34,38 @@ def run(
     project: Path = typer.Option(..., "--project", "-p", exists=True, file_okay=False, help="Project root (Python code)."),
     findings: Path = typer.Option(..., "--findings", "-f", exists=True, dir_okay=False, help="findings.json path."),
     output: Path = typer.Option(Path("reports"), "--output", "-o", help="Output directory for reports."),
+    verbose: bool = typer.Option(False, "--verbose", "-v", help="Log each node transition."),
 ) -> None:
     """Run the triage pipeline and emit JSON + HTML reports."""
     from aitriage.graph import build_graph
+    from aitriage.progress import ProgressTracker, set_tracker
     from aitriage.reporting import build_report, render_html, write_json
+    from aitriage.schemas import FindingsFile
 
     console.print(f"[bold cyan]aitriage[/] triaging findings from [bold]{findings}[/] on project [bold]{project}[/]")
 
-    from aitriage.rag.store import client as _rag_client
+    from aitriage.rag.store import client as _rag_client, embedding_fn as _rag_embed
     _rag_client()
+    _rag_embed()
+
+    # Pre-parse findings so the progress tracker knows all rows up front.
+    raw = json.loads(findings.read_text(encoding="utf-8"))
+    findings_list = FindingsFile.model_validate(raw).vulnerabilities
 
     graph = build_graph()
-    final_state = graph.invoke(
-        {
-            "project_root": str(project.resolve()),
-            "findings_path": str(findings.resolve()),
-        }
-    )
+    tracker = ProgressTracker(findings_list, console=console, verbose=verbose)
+    set_tracker(tracker)
+
+    try:
+        with tracker:
+            final_state = graph.invoke(
+                {
+                    "project_root": str(project.resolve()),
+                    "findings_path": str(findings.resolve()),
+                }
+            )
+    finally:
+        set_tracker(None)
 
     results = final_state.get("results", [])
     if not results:
@@ -70,11 +100,35 @@ def ingest() -> None:
 
 
 @app.command("mcp-serve")
-def mcp_serve() -> None:
-    """Run the local MCP server over stdio (exposes the 4 aitriage tools)."""
+def mcp_serve(
+    http: int = typer.Option(
+        0,
+        "--http",
+        metavar="PORT",
+        help="Run over streamable-http on the given port (persistent server). "
+        "If 0, runs over stdio (the default, for Claude Code et al.).",
+    ),
+) -> None:
+    """Run the aitriage MCP server (exposes the 4 tools).
+
+    Examples:
+        aitriage mcp-serve                    # stdio (Claude Code)
+        aitriage mcp-serve --http 8765        # persistent HTTP on :8765
+
+    For the triage pipeline to reuse a persistent HTTP server, set
+    ``AITRIAGE_MCP_URL=http://127.0.0.1:8765/mcp`` in the environment that
+    runs ``aitriage run``.
+    """
     from aitriage.mcp.server import main
 
-    main()
+    if http:
+        console.print(
+            f"[bold green]aitriage MCP[/] listening on http://127.0.0.1:{http}/mcp  "
+            f"[dim](streamable-http)[/]"
+        )
+        main(transport="streamable-http", port=http)
+    else:
+        main(transport="stdio")
 
 
 if __name__ == "__main__":

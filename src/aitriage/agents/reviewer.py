@@ -1,7 +1,8 @@
 """Build the Reviewer agent: Sonnet + MCP tools + structured Review output."""
 from __future__ import annotations
 
-from langchain_anthropic import ChatAnthropic
+from langchain.chat_models import init_chat_model
+from langchain_core.language_models import BaseChatModel
 from langchain_core.tools import BaseTool
 from langgraph.prebuilt import create_react_agent
 
@@ -16,11 +17,13 @@ def build_reviewer(model: str, tools: list[BaseTool], system_prompt: str):
     final structured-output step internally; the resulting state contains the
     parsed Pydantic object under the ``structured_response`` key.
     """
-    kwargs = {"model": model, "temperature": 0.0, "max_tokens": 3072}
+    kwargs = {"temperature": 0.0, "max_tokens": 3072}
     base_url = Settings.load().anthropic_base_url
     if base_url:
         kwargs["base_url"] = base_url
-    llm = ChatAnthropic(**kwargs)
+    llm: BaseChatModel = init_chat_model(
+        model, model_provider="anthropic", **kwargs
+    )
     return create_react_agent(
         llm,
         tools=tools,

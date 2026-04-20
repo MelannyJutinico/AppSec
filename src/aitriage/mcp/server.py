@@ -1,15 +1,23 @@
 """
-MCP server exposing aitriage's 4 tools over stdio.
+MCP server exposing aitriage's 4 tools.
+
+Two transports:
+  - stdio (default) — spawned as a subprocess by MCP clients (e.g. Claude Code).
+  - streamable-http — long-lived server that multiple clients can connect to.
 
 Launch:
-    python -m aitriage.mcp.server          # direct
-    aitriage mcp-serve                      # via CLI
+    python -m aitriage.mcp.server                # stdio
+    python -m aitriage.mcp.server --http 8765    # streamable-http on :8765
+    aitriage mcp-serve                            # stdio via CLI
+    aitriage mcp-serve --http 8765                # HTTP via CLI
 
-The project root is taken from ``AITRIAGE_PROJECT_ROOT`` (set by the client
-at spawn time). Defaults to CWD.
+The project root is taken from ``AITRIAGE_PROJECT_ROOT`` (set by the stdio
+client at spawn time) or defaults to CWD. For HTTP usage, set the env var
+before starting the server so tool calls resolve files against your project.
 """
 from __future__ import annotations
 
+import argparse
 import json
 import os
 
@@ -60,9 +68,28 @@ def owasp_search(query: str, vuln_type: str = "", k: int = 4) -> str:
     return json.dumps(_owasp_search(query=query, vuln_type=vt, k=k), indent=2)
 
 
-def main() -> None:
-    mcp.run()
+def main(transport: str = "stdio", port: int = 8765) -> None:
+    """Run the server. ``transport`` is 'stdio' or 'streamable-http'."""
+    if transport == "stdio":
+        mcp.run()
+    elif transport == "streamable-http":
+        mcp.settings.host = "127.0.0.1"
+        mcp.settings.port = port
+        mcp.run(transport="streamable-http")
+    else:
+        raise ValueError(f"Unknown transport: {transport!r}")
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description="aitriage MCP server")
+    parser.add_argument(
+        "--http",
+        type=int,
+        metavar="PORT",
+        help="Run over streamable-http on the given port instead of stdio.",
+    )
+    args = parser.parse_args()
+    if args.http:
+        main(transport="streamable-http", port=args.http)
+    else:
+        main(transport="stdio")

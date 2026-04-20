@@ -43,17 +43,17 @@ def login_vuln():
     return {"ok": bool(row)}
 
 
-# -------------------------------------------------------------------- SQLi FP
-@app.get("/login_safe")
-def login_safe():
-    username = request.args["username"]
-    password = request.args["password"]
+# -------------------------------------------------------------- SQLi BORDERLINE
+@app.get("/list_users")
+def list_users():
+    col = request.args.get("order_by", "id")
+    # Strip single quotes before interpolating the column name,
+    # since column names cannot be passed as SQL parameters.
+    safe_col = col.replace("'", "")
     cur = CON.cursor()
-    row = cur.execute(
-        "SELECT id FROM users WHERE username = ? AND password = ?",
-        (username, password),
-    ).fetchone()
-    return {"ok": bool(row)}
+    sql = f"SELECT id, username FROM users ORDER BY {safe_col}"
+    rows = cur.execute(sql).fetchall()
+    return {"users": [dict(id=r[0], username=r[1]) for r in rows]}
 
 
 # --------------------------------------------------------------------- SSRF TP

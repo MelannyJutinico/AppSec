@@ -11,6 +11,9 @@ EMBEDDING_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
 _client_cache: dict[str, object] = {}
 _cache_lock = Lock()
 
+_embedding_fn_cache: list[object] = []
+_embedding_lock = Lock()
+
 
 def default_store_path() -> Path:
     from aitriage.config import Settings
@@ -41,6 +44,19 @@ def client(path: Optional[Path] = None):
 
 
 def embedding_fn():
+    """Return a cached SentenceTransformer embedding function.
+
+    Why: the SentenceTransformer model is ~90MB and emits noisy load logs on
+    every instantiation. One call per finding × 6 findings = 6 reloads. Cache
+    once; callers should warm it from the main thread before fan-out.
+    """
     from chromadb.utils import embedding_functions
 
-    return embedding_functions.SentenceTransformerEmbeddingFunction(model_name=EMBEDDING_MODEL)
+    with _embedding_lock:
+        if not _embedding_fn_cache:
+            _embedding_fn_cache.append(
+                embedding_functions.SentenceTransformerEmbeddingFunction(
+                    model_name=EMBEDDING_MODEL
+                )
+            )
+        return _embedding_fn_cache[0]

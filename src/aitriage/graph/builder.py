@@ -17,6 +17,7 @@ from langgraph.graph import END, START, StateGraph
 from aitriage.graph.state import FindingState, OrchestratorState
 from aitriage.graph.subgraph import build_finding_subgraph
 from aitriage.nodes.ingest import fanout, load_findings
+from aitriage.progress import get_tracker
 
 
 @lru_cache(maxsize=1)
@@ -25,8 +26,30 @@ def _subgraph():
 
 
 def _process_finding(state: FindingState) -> dict:
-    final = _subgraph().invoke(state)
-    verdict = final.get("verdict")
+    """Invoke the per-finding subgraph, streaming node transitions to the tracker."""
+    tracker = get_tracker()
+    finding_id = state["finding"].id
+    final_state: dict = {}
+
+    for mode, data in _subgraph().stream(
+        state, stream_mode=["updates", "values"]
+    ):
+        if mode == "updates":
+            if tracker is None:
+                continue
+            for node_name in data:
+                tracker.update(finding_id, stage=node_name)
+        elif mode == "values":
+            final_state = data
+
+    verdict = final_state.get("verdict")
+    if tracker is not None and verdict is not None:
+        tracker.update(
+            finding_id,
+            stage="done",
+            verdict=verdict.verdict,
+            escalated=verdict.escalated,
+        )
     return {"results": [verdict]} if verdict is not None else {}
 
 

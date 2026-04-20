@@ -237,27 +237,68 @@ fallback alias) — when unset, the SDK default endpoint is used.
 
 ## Quickstart
 
+### 1. Install and configure
+
 ```bash
-# 1. Install (editable)
 pip install -e .
-
-# 2. Configure the API key
 cp .env.example .env
-# edit .env → set ANTHROPIC_API_KEY
+# Set ANTHROPIC_API_KEY in .env
+```
 
-# 3. Build the RAG vectorstore (one-time; rerun when rag_docs/ changes)
+### 2. Build the RAG vectorstore
+
+Required once, and whenever `rag_docs/` is modified:
+
+```bash
 aitriage ingest
+```
 
-# 4. Run the triage on the included sample
+### 3. Start the MCP server
+
+The Reviewer agent consumes its tools through MCP. Running the server as a
+long-lived process avoids reloading the embedding model and the Chroma client
+on every escalated finding.
+
+```bash
+aitriage mcp-serve --http 8765
+```
+
+Leave this process running for the duration of any triage runs.
+
+### 4. Run the triage pipeline
+
+In a separate shell, point the pipeline at the running server and execute
+the run:
+
+```bash
+# bash / zsh
+export AITRIAGE_MCP_URL=http://127.0.0.1:8765/mcp
+
+# PowerShell
+$env:AITRIAGE_MCP_URL = "http://127.0.0.1:8765/mcp"
+
+# cmd.exe
+set AITRIAGE_MCP_URL=http://127.0.0.1:8765/mcp
+
 aitriage run \
   --project ./sample \
   --findings ./sample/findings.json \
-  --output ./reports
-
-# 5. Open the report
-# reports/report.html   (human-readable)
-# reports/report.json   (machine-readable)
+  --output ./reports \
+  --verbose
 ```
+
+### 5. Review the output
+
+```
+reports/report.html   # human-readable report
+reports/report.json   # machine-readable report
+```
+
+### Single-terminal fallback
+
+If `AITRIAGE_MCP_URL` is not set, the Reviewer spawns a stdio MCP subprocess
+on demand. The pipeline still works end-to-end, at the cost of additional
+startup latency per escalated finding.
 
 ## Output format
 
